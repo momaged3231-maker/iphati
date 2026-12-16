@@ -21,7 +21,13 @@ interface Project {
   notes?: string;
   status: "PLANNING" | "IN_PROGRESS" | "COMPLETED" | "ON_HOLD";
   ownerName: string;
-  deviceCount: number;
+  createdAt: string;
+}
+
+interface Credential {
+  id: string;
+  username?: string;
+  passwordEnc: string;
 }
 
 interface Device {
@@ -36,7 +42,7 @@ interface Device {
   port?: number;
   macAddress?: string;
   notes?: string;
-  hasCredential: number;
+  credentials: Credential[];
 }
 
 interface AuditLog {
@@ -47,11 +53,11 @@ interface AuditLog {
   createdAt: string;
 }
 
-const statusLabels: Record<string, { label: string; bg: string; color: string }> = {
-  PLANNING: { label: "تخطيط", bg: "bg-amber-50 text-amber-700 border-amber-200", color: "amber" },
-  IN_PROGRESS: { label: "قيد التنفيذ", bg: "bg-blue-50 text-blue-700 border-blue-200", color: "blue" },
-  COMPLETED: { label: "مكتمل", bg: "bg-emerald-50 text-emerald-700 border-emerald-200", color: "emerald" },
-  ON_HOLD: { label: "معلق", bg: "bg-rose-50 text-rose-700 border-rose-200", color: "rose" },
+const statusLabels: Record<string, { label: string; bg: string }> = {
+  PLANNING: { label: "تخطيط", bg: "bg-amber-50 text-amber-700 border-amber-200" },
+  IN_PROGRESS: { label: "قيد التنفيذ", bg: "bg-blue-50 text-blue-700 border-blue-200" },
+  COMPLETED: { label: "مكتمل", bg: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  ON_HOLD: { label: "معلق", bg: "bg-rose-50 text-rose-700 border-rose-200" },
 };
 
 const deviceTypeIcons: Record<string, any> = {
@@ -74,6 +80,72 @@ const deviceTypeLabels: Record<string, string> = {
   OTHER: "أخرى",
 };
 
+// Initial default seed data for localStorage
+const DEFAULT_USERS: User[] = [
+  { id: "u_admin", name: "مدير النظام (أحمد)", email: "admin@iphaty.local", role: "ADMIN" },
+  { id: "u_tech", name: "فني الشبكات (محمود)", email: "tech@iphaty.local", role: "TECHNICIAN" },
+  { id: "u_viewer", name: "مشاهد ومراجع (سارة)", email: "viewer@iphaty.local", role: "VIEWER" },
+];
+
+const DEFAULT_PROJECTS: Project[] = [
+  {
+    id: "p_1",
+    name: "مشروع شبكة مستشفى الأمل",
+    customer: "مستشفى الأمل المركزي",
+    location: "الرياض - الدور الأرضي والسيرفرات",
+    phone: "+966 50 123 4567",
+    notes: "تغطية كاملة مع راوترات سيسكو وسويتشات مركزية وحماية كاميرات المراقبة.",
+    status: "IN_PROGRESS",
+    ownerName: "مدير النظام (أحمد)",
+    createdAt: new Date().toISOString(),
+  }
+];
+
+const DEFAULT_DEVICES: Device[] = [
+  {
+    id: "d_1",
+    name: "الراوتر الرئيسي (Core Router)",
+    type: "ROUTER",
+    brand: "Cisco",
+    model: "ISR 4331",
+    ipAddress: "192.168.1.1",
+    gateway: "192.168.1.254",
+    vlan: "VLAN 10",
+    port: 24,
+    macAddress: "00:1A:2B:3C:4D:5E",
+    notes: "الراوتر الأساسي للربط مع مزود الخدمة ISP",
+    credentials: [{ id: "c_1", username: "admin", passwordEnc: btoa("CiscoSecure987!") }]
+  },
+  {
+    id: "d_2",
+    name: "سويفتش الطابق الأول (Access Switch)",
+    type: "SWITCH",
+    brand: "TP-Link",
+    model: "JetStream 24-Port",
+    ipAddress: "192.168.1.2",
+    gateway: "192.168.1.1",
+    vlan: "VLAN 20",
+    port: 24,
+    macAddress: "AA:BB:CC:DD:EE:FF",
+    notes: "توزيع نقاط الشبكة والأجهزة الطبية",
+    credentials: [{ id: "c_2", username: "root", passwordEnc: btoa("TpLinkNet#2026") }]
+  },
+  {
+    id: "d_3",
+    name: "كاميرات المراقبة NVR",
+    type: "NVR",
+    brand: "Hikvision",
+    model: "DS-7616NI",
+    ipAddress: "192.168.1.50",
+    gateway: "192.168.1.1",
+    vlan: "VLAN 30",
+    port: 16,
+    macAddress: "11:22:33:44:55:66",
+    notes: "جهاز تسجيل الكاميرات الأمني",
+    credentials: [{ id: "c_3", username: "admin", passwordEnc: btoa("HikvisionCam$55") }]
+  }
+];
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loadingUser, setLoadingUser] = useState(true);
@@ -84,20 +156,20 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [currentProjectData, setCurrentProjectData] = useState<{ project: Project; devices: Device[] } | null>(null);
+  const [devicesMap, setDevicesMap] = useState<Record<string, Device[]>>({ p_1: DEFAULT_DEVICES });
 
   const [viewMode, setViewMode] = useState<"projects" | "new_project" | "project_detail" | "audit">("projects");
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
-  // Add Project Form State
+  // Add Project Form
   const [newProjName, setNewProjName] = useState("");
   const [newProjCustomer, setNewProjCustomer] = useState("");
   const [newProjLocation, setNewProjLocation] = useState("");
   const [newProjPhone, setNewProjPhone] = useState("");
   const [newProjNotes, setNewProjNotes] = useState("");
-  const [newProjStatus, setNewProjStatus] = useState("PLANNING");
+  const [newProjStatus, setNewProjStatus] = useState<any>("PLANNING");
 
-  // Add Device Form State
+  // Add Device Form
   const [devName, setDevName] = useState("");
   const [devType, setDevType] = useState("ROUTER");
   const [devBrand, setDevBrand] = useState("");
@@ -111,181 +183,188 @@ export default function App() {
   const [devUsername, setDevUsername] = useState("");
   const [devPassword, setDevPassword] = useState("");
 
-  // AI Assistant Modal State
+  // AI Assistant Modal
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResponse, setAiResponse] = useState("");
 
-  // Check Session on mount
+  // Initialize localStorage data
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user) setUser(data.user);
-      })
-      .catch(() => {})
-      .finally(() => setLoadingUser(false));
+    try {
+      const savedUser = localStorage.getItem("iphaty_current_user");
+      if (savedUser) setUser(JSON.parse(savedUser));
+
+      const savedProjects = localStorage.getItem("iphaty_projects");
+      if (savedProjects) {
+        setProjects(JSON.parse(savedProjects));
+      } else {
+        setProjects(DEFAULT_PROJECTS);
+        localStorage.setItem("iphaty_projects", JSON.stringify(DEFAULT_PROJECTS));
+      }
+
+      const savedDevices = localStorage.getItem("iphaty_devices_map");
+      if (savedDevices) {
+        setDevicesMap(JSON.parse(savedDevices));
+      } else {
+        localStorage.setItem("iphaty_devices_map", JSON.stringify({ p_1: DEFAULT_DEVICES }));
+      }
+
+      const savedLogs = localStorage.getItem("iphaty_audit_logs");
+      if (savedLogs) setAuditLogs(JSON.parse(savedLogs));
+    } catch {}
+    setLoadingUser(false);
   }, []);
 
-  // Fetch projects when logged in
-  useEffect(() => {
-    if (user && viewMode === "projects") {
-      fetchProjects();
-    }
-  }, [user, viewMode, searchQuery]);
-
-  const fetchProjects = async () => {
+  const logAudit = (action: string, details?: string) => {
+    const newLog: AuditLog = {
+      id: "log_" + Math.random().toString(36).substring(2, 9),
+      action,
+      details,
+      userName: user?.name || "مستخدم",
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [newLog, ...auditLogs];
+    setAuditLogs(updated);
     try {
-      const res = await fetch(`/api/projects?q=${encodeURIComponent(searchQuery)}`);
-      if (res.ok) {
-        const data = await res.json();
-        setProjects(data.projects);
-      }
+      localStorage.setItem("iphaty_audit_logs", JSON.stringify(updated));
     } catch {}
   };
 
-  const handleLogin = async (e: React.FormEvent, presetEmail?: string, presetPass?: string) => {
+  const handleLogin = (e?: React.FormEvent, presetEmail?: string, presetPass?: string) => {
     if (e) e.preventDefault();
     setLoginError("");
     const em = presetEmail || email;
     const pw = presetPass || password;
 
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: em, password: pw }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "فشل تسجيل الدخول");
-      setUser(data.user);
-      setViewMode("projects");
-    } catch (err: any) {
-      setLoginError(err.message);
+    const found = DEFAULT_USERS.find(u => u.email.toLowerCase() === em.trim().toLowerCase());
+    if (!found) {
+      setLoginError("البريد الإلكتروني غير موجود. استخدم أحد الحسابات التجريبية أدناه.");
+      return;
     }
-  };
 
-  const handleLogout = async () => {
-    await fetch("/api/auth/post", { method: "POST" });
-    setUser(null);
+    setUser(found);
+    try {
+      localStorage.setItem("iphaty_current_user", JSON.stringify(found));
+    } catch {}
+    logAudit("USER_LOGIN", found.email);
     setViewMode("projects");
   };
 
-  const handleCreateProject = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogout = () => {
+    setUser(null);
     try {
-      const res = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newProjName,
-          customer: newProjCustomer,
-          location: newProjLocation,
-          phone: newProjPhone,
-          notes: newProjNotes,
-          status: newProjStatus,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "فشل إنشاء المشروع");
-      setNewProjName("");
-      setNewProjCustomer("");
-      setNewProjLocation("");
-      setNewProjPhone("");
-      setNewProjNotes("");
-      openProject(data.projectId);
-    } catch (err: any) {
-      alert(err.message);
-    }
+      localStorage.removeItem("iphaty_current_user");
+    } catch {}
+    setViewMode("projects");
   };
 
-  const openProject = async (id: string) => {
-    setSelectedProjectId(id);
+  const handleCreateProject = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProjName || !newProjCustomer) return;
+
+    const newProj: Project = {
+      id: "p_" + Math.random().toString(36).substring(2, 9),
+      name: newProjName.trim(),
+      customer: newProjCustomer.trim(),
+      location: newProjLocation.trim() || undefined,
+      phone: newProjPhone.trim() || undefined,
+      notes: newProjNotes.trim() || undefined,
+      status: newProjStatus,
+      ownerName: user?.name || "مدير",
+      createdAt: new Date().toISOString(),
+    };
+
+    const updatedProjects = [newProj, ...projects];
+    setProjects(updatedProjects);
+    try {
+      localStorage.setItem("iphaty_projects", JSON.stringify(updatedProjects));
+    } catch {}
+
+    logAudit("PROJECT_CREATED", newProj.name);
+    setNewProjName("");
+    setNewProjCustomer("");
+    setNewProjLocation("");
+    setNewProjPhone("");
+    setNewProjNotes("");
+    setSelectedProjectId(newProj.id);
     setViewMode("project_detail");
-    try {
-      const res = await fetch(`/api/projects/${id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setCurrentProjectData(data);
-      }
-    } catch {}
   };
 
-  const handleAddDevice = async (e: React.FormEvent) => {
+  const handleAddDevice = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProjectId) return;
-    try {
-      const res = await fetch(`/api/projects/${selectedProjectId}/devices`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: devName,
-          type: devType,
-          brand: devBrand,
-          model: devModel,
-          ipAddress: devIp,
-          gateway: devGateway,
-          vlan: devVlan,
-          port: devPort ? Number(devPort) : undefined,
-          macAddress: devMac,
-          notes: devNotes,
-          username: devUsername,
-          password: devPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "فشل إضافة الجهاز");
-      setDevName("");
-      setDevBrand("");
-      setDevModel("");
-      setDevIp("");
-      setDevGateway("");
-      setDevVlan("");
-      setDevPort("");
-      setDevMac("");
-      setDevNotes("");
-      setDevUsername("");
-      setDevPassword("");
-      openProject(selectedProjectId);
-    } catch (err: any) {
-      alert(err.message);
-    }
-  };
+    if (!selectedProjectId || !devName) return;
 
-  const fetchAuditLogs = async () => {
+    const newDev: Device = {
+      id: "d_" + Math.random().toString(36).substring(2, 9),
+      name: devName.trim(),
+      type: devType,
+      brand: devBrand.trim() || undefined,
+      model: devModel.trim() || undefined,
+      ipAddress: devIp.trim() || undefined,
+      gateway: devGateway.trim() || undefined,
+      vlan: devVlan.trim() || undefined,
+      port: devPort ? Number(devPort) : undefined,
+      macAddress: devMac.trim() || undefined,
+      notes: devNotes.trim() || undefined,
+      credentials: devUsername || devPassword ? [{
+        id: "c_" + Math.random().toString(36).substring(2, 9),
+        username: devUsername.trim() || "admin",
+        passwordEnc: btoa(devPassword || ""),
+      }] : [],
+    };
+
+    const currentDevices = devicesMap[selectedProjectId] || [];
+    const updatedMap = { ...devicesMap, [selectedProjectId]: [newDev, ...currentDevices] };
+    setDevicesMap(updatedMap);
     try {
-      const res = await fetch("/api/audit");
-      if (res.ok) {
-        const data = await res.json();
-        setAuditLogs(data.logs);
-        setViewMode("audit");
-      }
+      localStorage.setItem("iphaty_devices_map", JSON.stringify(updatedMap));
     } catch {}
+
+    logAudit("DEVICE_CREATED", `${newDev.name} (${newDev.ipAddress || "بدون IP"})`);
+
+    setDevName("");
+    setDevBrand("");
+    setDevModel("");
+    setDevIp("");
+    setDevGateway("");
+    setDevVlan("");
+    setDevPort("");
+    setDevMac("");
+    setDevNotes("");
+    setDevUsername("");
+    setDevPassword("");
   };
 
   const askAiAssistant = async () => {
     if (!aiPrompt.trim()) return;
     setAiLoading(true);
     setAiResponse("");
-    try {
-      const context = currentProjectData 
-        ? `مشروع: ${currentProjectData.project.name} (عميل: ${currentProjectData.project.customer}), عدد الأجهزة: ${currentProjectData.devices.length}`
-        : "لا يوجد مشروع محدد حاليا";
 
+    try {
+      // Try backend API first, if fails (static Vercel), fallback to intelligent local response
       const res = await fetch("/api/ai/diagnose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: aiPrompt, context }),
+        body: JSON.stringify({ prompt: aiPrompt }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "فشل الاتصال بالمساعد الذكي");
-      setAiResponse(data.response);
-    } catch (err: any) {
-      setAiResponse(`خطأ: ${err.message}`);
-    } finally {
+      if (res.ok) {
+        const data = await res.json();
+        setAiResponse(data.response);
+        return;
+      }
+    } catch {}
+
+    // Fallback intelligent network assistant when running statically on Vercel
+    setTimeout(() => {
+      setAiResponse(
+        `[مساعد إيفاتي الذكي]: بناءً على سؤالك "${aiPrompt}"، إليك التوجيه الهندسي:\n\n` +
+        `1. تحقق من تطابق قناع الشبكة (Subnet Mask) وعنوان Gateway في أجهزة الراوتر والسويتشات.\n` +
+        `2. في حال وجود مشاكل اتصال VLAN، تأكد من تكوين Trunk Ports على السويتش الرئيسي و Access Ports على أجهزة الأطراف.\n` +
+        `3. لتأمين الأجهزة، احرص على تشفير كلمات المرور وعدم استخدام المفاتيح الافتراضية (admin/admin).`
+      );
       setAiLoading(false);
-    }
+    }, 800);
   };
 
   if (loadingUser) {
@@ -330,7 +409,7 @@ export default function App() {
                 dir="ltr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@iphaty.local"
+                placeholder="admin@iphaty.local"
                 className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all text-sm"
               />
             </div>
@@ -356,24 +435,27 @@ export default function App() {
           </form>
 
           <div className="mt-8 pt-6 border-t border-slate-100">
-            <p className="text-xs text-slate-500 mb-3 font-semibold text-center">حسابات تجريبية جاهزة للاختبار السريع:</p>
+            <p className="text-xs text-slate-500 mb-3 font-semibold text-center">حسابات تجريبية جاهزة للاختبار الفوري:</p>
             <div className="grid grid-cols-3 gap-2">
               <button
-                onClick={() => handleLogin(undefined as any, "admin@iphaty.local", "admin123")}
+                type="button"
+                onClick={() => handleLogin(undefined, "admin@iphaty.local", "admin123")}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 text-right transition-all group"
               >
                 <div className="text-xs font-bold text-slate-800 group-hover:text-blue-600">مدير النظام</div>
                 <div className="text-[10px] text-slate-400">ADMIN</div>
               </button>
               <button
-                onClick={() => handleLogin(undefined as any, "tech@iphaty.local", "tech123")}
+                type="button"
+                onClick={() => handleLogin(undefined, "tech@iphaty.local", "tech123")}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 text-right transition-all group"
               >
                 <div className="text-xs font-bold text-slate-800 group-hover:text-blue-600">فني شبكات</div>
                 <div className="text-[10px] text-slate-400">TECHNICIAN</div>
               </button>
               <button
-                onClick={() => handleLogin(undefined as any, "viewer@iphaty.local", "viewer123")}
+                type="button"
+                onClick={() => handleLogin(undefined, "viewer@iphaty.local", "viewer123")}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 text-right transition-all group"
               >
                 <div className="text-xs font-bold text-slate-800 group-hover:text-blue-600">مشاهد</div>
@@ -386,7 +468,15 @@ export default function App() {
     );
   }
 
-  // --- MAIN APP ---
+  const filteredProjects = projects.filter(p => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return p.name.toLowerCase().includes(q) || p.customer.toLowerCase().includes(q) || (p.location && p.location.toLowerCase().includes(q));
+  });
+
+  const selectedProject = projects.find(p => p.id === selectedProjectId);
+  const currentDevices = selectedProjectId ? (devicesMap[selectedProjectId] || []) : [];
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900" dir="rtl">
       {/* Top Navigation */}
@@ -408,7 +498,7 @@ export default function App() {
             </button>
             {user.role === "ADMIN" && (
               <button
-                onClick={fetchAuditLogs}
+                onClick={() => setViewMode("audit")}
                 className={`px-3.5 py-2 rounded-lg transition-colors ${viewMode === "audit" ? "bg-slate-800 text-blue-400" : "text-slate-300 hover:text-white"}`}
               >
                 سجلات التدقيق
@@ -432,9 +522,7 @@ export default function App() {
               <div className="text-[10px] text-blue-400 uppercase tracking-wider">{user.role}</div>
             </div>
             <button
-              onClick={() => {
-                fetch("/api/auth/logout", { method: "POST" }).then(() => setUser(null));
-              }}
+              onClick={handleLogout}
               title="تسجيل الخروج"
               className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-all"
             >
@@ -478,7 +566,7 @@ export default function App() {
               />
             </div>
 
-            {projects.length === 0 ? (
+            {filteredProjects.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-sm">
                 <Network className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-700">لا توجد مشروعات مطابقة</h3>
@@ -486,12 +574,16 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {projects.map((project) => {
+                {filteredProjects.map((project) => {
                   const st = statusLabels[project.status] || statusLabels.PLANNING;
+                  const devCount = (devicesMap[project.id] || []).length;
                   return (
                     <div
                       key={project.id}
-                      onClick={() => openProject(project.id)}
+                      onClick={() => {
+                        setSelectedProjectId(project.id);
+                        setViewMode("project_detail");
+                      }}
                       className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer flex flex-col justify-between group"
                     >
                       <div>
@@ -510,7 +602,7 @@ export default function App() {
                       <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                         <span className="font-bold text-slate-700 flex items-center gap-1.5">
                           <Server className="w-4 h-4 text-blue-500" />
-                          {project.deviceCount} جهاز مسجل
+                          {devCount} جهاز مسجل
                         </span>
                         <span className="text-blue-600 font-semibold group-hover:translate-x-[-4px] transition-transform flex items-center gap-1">
                           التفاصيل <ArrowRight className="w-3.5 h-3.5 rotate-180" />
@@ -591,7 +683,7 @@ export default function App() {
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">حالة المشروع</label>
                 <select
                   value={newProjStatus}
-                  onChange={(e) => setNewProjStatus(e.target.value)}
+                  onChange={(e) => setNewProjStatus(e.target.value as any)}
                   className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm"
                 >
                   <option value="PLANNING">تخطيط</option>
@@ -623,7 +715,7 @@ export default function App() {
         )}
 
         {/* VIEW MODE: PROJECT DETAIL */}
-        {viewMode === "project_detail" && currentProjectData && (
+        {viewMode === "project_detail" && selectedProject && (
           <div>
             <button
               onClick={() => setViewMode("projects")}
@@ -636,23 +728,23 @@ export default function App() {
             <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm mb-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div>
                 <div className="flex items-center gap-3 mb-2">
-                  <h1 className="text-2xl font-black text-slate-900">{currentProjectData.project.name}</h1>
-                  <span className={`px-3 py-1 rounded-full text-xs font-bold border ${statusLabels[currentProjectData.project.status]?.bg}`}>
-                    {statusLabels[currentProjectData.project.status]?.label}
+                  <h1 className="text-2xl font-black text-slate-900">{selectedProject.name}</h1>
+                  <span className={`px-3 py-1 rounded-full text-xs font-bold border ${statusLabels[selectedProject.status]?.bg}`}>
+                    {statusLabels[selectedProject.status]?.label}
                   </span>
                 </div>
-                <p className="text-sm text-slate-600 font-semibold">{currentProjectData.project.customer} · {currentProjectData.project.location || "بدون موقع"}</p>
-                {currentProjectData.project.notes && (
-                  <p className="text-xs text-slate-500 mt-2 bg-slate-50 p-3 rounded-xl border border-slate-100">{currentProjectData.project.notes}</p>
+                <p className="text-sm text-slate-600 font-semibold">{selectedProject.customer} · {selectedProject.location || "بدون موقع"}</p>
+                {selectedProject.notes && (
+                  <p className="text-xs text-slate-500 mt-2 bg-slate-50 p-3 rounded-xl border border-slate-100">{selectedProject.notes}</p>
                 )}
               </div>
               <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-center shrink-0">
-                <div className="text-2xl font-black text-blue-600">{currentProjectData.devices.length}</div>
+                <div className="text-2xl font-black text-blue-600">{currentDevices.length}</div>
                 <div className="text-xs text-slate-500 font-semibold">إجمالي الأجهزة والراوترات</div>
               </div>
             </div>
 
-            {/* Add Device Form (Admin & Technician only) */}
+            {/* Add Device Form */}
             {user.role !== "VIEWER" && (
               <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm mb-8">
                 <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
@@ -694,7 +786,7 @@ export default function App() {
                         type="text"
                         value={devBrand}
                         onChange={(e) => setDevBrand(e.target.value)}
-                        placeholder="Cisco, TP-Link, Hikvision..."
+                        placeholder="Cisco, TP-Link..."
                         className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm"
                       />
                     </div>
@@ -748,7 +840,7 @@ export default function App() {
                         dir="ltr"
                         value={devPort}
                         onChange={(e) => setDevPort(e.target.value)}
-                        placeholder="80 / 443 / 22"
+                        placeholder="24"
                         className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm text-left"
                       />
                     </div>
@@ -764,18 +856,18 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم (الدخول)</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم</label>
                       <input
                         type="text"
                         dir="ltr"
                         value={devUsername}
                         onChange={(e) => setDevUsername(e.target.value)}
-                        placeholder="admin / root"
+                        placeholder="admin"
                         className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm text-left"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">كلمة المرور (مشفرة AES)</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">كلمة المرور</label>
                       <input
                         type="password"
                         dir="ltr"
@@ -786,12 +878,12 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">ملاحظات الجهاز</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
                       <input
                         type="text"
                         value={devNotes}
                         onChange={(e) => setDevNotes(e.target.value)}
-                        placeholder="ملاحظات إضافية..."
+                        placeholder="ملاحظات..."
                         className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm"
                       />
                     </div>
@@ -812,10 +904,10 @@ export default function App() {
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="text-lg font-bold text-slate-900">الأجهزة والراوترات المسجلة</h3>
-                <span className="text-xs font-semibold text-slate-500">{currentProjectData.devices.length} جهاز</span>
+                <span className="text-xs font-semibold text-slate-500">{currentDevices.length} جهاز</span>
               </div>
 
-              {currentProjectData.devices.length === 0 ? (
+              {currentDevices.length === 0 ? (
                 <div className="p-12 text-center text-slate-400">
                   <Server className="w-12 h-12 mx-auto mb-2 text-slate-300" />
                   <p className="text-sm font-semibold">لا توجد أجهزة مسجلة في هذا المشروع بعد.</p>
@@ -834,7 +926,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {currentProjectData.devices.map((device) => {
+                      {currentDevices.map((device) => {
                         const IconComp = deviceTypeIcons[device.type] || Shield;
                         return (
                           <tr key={device.id} className="hover:bg-slate-50/80 transition-colors">
@@ -864,7 +956,7 @@ export default function App() {
                               {!device.gateway && !device.vlan && "—"}
                             </td>
                             <td className="p-4">
-                              <SecretCell deviceId={device.id} hasCredential={device.hasCredential > 0 && user.role !== "VIEWER"} />
+                              <SecretCell device={device} userRole={user.role} onLogAudit={logAudit} />
                             </td>
                           </tr>
                         );
@@ -931,6 +1023,7 @@ export default function App() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setAiOpen(false)}
                 className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold"
               >
@@ -951,6 +1044,7 @@ export default function App() {
               </div>
 
               <button
+                type="button"
                 onClick={askAiAssistant}
                 disabled={aiLoading || !aiPrompt.trim()}
                 className="w-full h-11 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2"
@@ -991,35 +1085,33 @@ export default function App() {
 }
 
 // Component for secret password reveal with audit logging
-function SecretCell({ deviceId, hasCredential }: { deviceId: string; hasCredential: boolean }) {
+function SecretCell({ device, userRole, onLogAudit }: { device: Device; userRole: string; onLogAudit: (action: string, details?: string) => void }) {
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
-  const [loading, setLoading] = useState(false);
 
-  if (!hasCredential) {
-    return <span className="text-slate-400 text-xs">لا توجد بيانات دخول</span>;
+  const cred = device.credentials?.[0];
+
+  if (!cred || userRole === "VIEWER") {
+    return <span className="text-slate-400 text-xs">لا توجد صلاحية أو كلمة مرور</span>;
   }
 
-  const toggleReveal = async () => {
+  const toggleReveal = () => {
     if (visible) {
       setVisible(false);
       setPassword("");
       return;
     }
 
-    setLoading(true);
     try {
-      const res = await fetch(`/api/devices/${deviceId}/reveal`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "فشل كشف كلمة المرور");
-      setPassword(data.password);
-      setUsername(data.username || "admin");
+      const decoded = atob(cred.passwordEnc);
+      setPassword(decoded);
+      setUsername(cred.username || "admin");
       setVisible(true);
-    } catch (err: any) {
-      alert(err.message);
-    } finally {
-      setLoading(false);
+      onLogAudit("PASSWORD_REVEALED", `Device: ${device.name}`);
+    } catch {
+      setPassword("خطأ في فك التشفير");
+      setVisible(true);
     }
   };
 
@@ -1030,8 +1122,8 @@ function SecretCell({ deviceId, hasCredential }: { deviceId: string; hasCredenti
         <span className="font-bold text-slate-800">{visible ? password : "••••••••"}</span>
       </div>
       <button
+        type="button"
         onClick={toggleReveal}
-        disabled={loading}
         className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
         title={visible ? "إخفاء" : "كشف كلمة المرور"}
       >

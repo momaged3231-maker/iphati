@@ -1,0 +1,6 @@
+{
+  "name": "Iphaty",
+  "description": "نظام ويب عربي لإدارة مشروعات الشبكات والأجهزة، عناوين IP، وكلمات المرور المشفّرة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
